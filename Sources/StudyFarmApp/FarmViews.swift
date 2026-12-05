@@ -3,10 +3,10 @@ import SwiftUI
 import StudyFarmCore
 
 private let ink = Color(red: 0.13, green: 0.17, blue: 0.14)
-private let panel = Color(red: 0.17, green: 0.22, blue: 0.17)
+let panel = Color(red: 0.17, green: 0.22, blue: 0.17)
 private let cream = Color(red: 0.98, green: 0.93, blue: 0.82)
-private let muted = Color(red: 0.78, green: 0.80, blue: 0.69)
-private let gold = Color(red: 0.98, green: 0.79, blue: 0.45)
+let muted = Color(red: 0.78, green: 0.80, blue: 0.69)
+let gold = Color(red: 0.98, green: 0.79, blue: 0.45)
 
 @MainActor
 final class FarmWindowState: ObservableObject {
@@ -14,6 +14,13 @@ final class FarmWindowState: ObservableObject {
     @Published var visible = false
     @Published var night = false
     @Published var showingSessionSetup = false
+    var fromReview = false
+    var reviewTopic: StudyTopic?
+
+    func clearReview() {
+        fromReview = false
+        reviewTopic = nil
+    }
 
     func updateLight(at date: Date = Date()) {
         let hour = Calendar.autoupdatingCurrent.component(.hour, from: date)
@@ -25,10 +32,17 @@ final class FarmWindowState: ObservableObject {
 struct StudyView: View {
     @ObservedObject var model: FarmModel
     @ObservedObject var window: FarmWindowState
+    @ObservedObject var weather: WeatherModel
     let togglePin: () -> Void
     let hideWindow: () -> Void
     let openBook: () -> Void
     @State private var confirmingDiscard = false
+
+    private var moscowWeather: MoscowWeather? { weather.enabled ? weather.latest : nil }
+    private var night: Bool {
+        guard let reading = moscowWeather, reading.isRecent(at: .now) else { return window.night }
+        return !reading.isDay
+    }
 
     private var crop: Crop { model.farm.selected }
     private var seconds: TimeInterval { model.farm.plant(crop).seconds }
@@ -76,7 +90,8 @@ struct StudyView: View {
 
             FarmCanvas(
                 crop: crop, stage: crop.stage(at: seconds), running: model.running,
-                visible: window.visible, night: window.night, harvest: model.lastHarvest,
+                visible: window.visible, night: night, weather: moscowWeather?.condition ?? .clear,
+                harvest: model.lastHarvest,
                 harvestSequence: model.harvestSequence
             )
             .frame(width: 344, height: 144)
@@ -84,7 +99,8 @@ struct StudyView: View {
             .overlay {
                 RoundedRectangle(cornerRadius: 8).strokeBorder(cream.opacity(0.18), lineWidth: 1)
             }
-            .accessibilityLabel("Ферма. \(window.night ? "Ночь" : "День"). \(crop.name), стадия \(crop.stage(at: seconds) + 1) из 6")
+            .accessibilityLabel("Ферма. \(night ? "Ночь" : "День"). \(crop.name), стадия \(crop.stage(at: seconds) + 1) из 6")
+            .overlay(alignment: .topLeading) { weatherMenu.padding(6) }
 
             VStack(spacing: 5) {
                 HStack {
@@ -155,8 +171,10 @@ struct StudyView: View {
         .foregroundStyle(cream)
         .background(ink)
         .preferredColorScheme(.dark)
-        .sheet(isPresented: $window.showingSessionSetup) {
-            StudySessionSetup(model: model) { window.showingSessionSetup = false }
+        .sheet(isPresented: $window.showingSessionSetup, onDismiss: window.clearReview) {
+            StudySessionSetup(model: model, fromReview: window.fromReview, reviewTopic: window.reviewTopic) {
+                window.showingSessionSetup = false
+            }
         }
         .alert("Удалить растение?", isPresented: $confirmingDiscard) {
             Button("Отмена", role: .cancel) {}
@@ -164,6 +182,35 @@ struct StudyView: View {
         } message: {
             Text("Рост этого растения обнулится. Время занятия сохранится в истории.")
         }
+    }
+
+    private var weatherMenu: some View {
+        let condition = moscowWeather?.condition
+        let formatted = moscowWeather.map { "Москва  \(Int($0.temperature.rounded()))°" } ?? "Москва"
+        let label: String
+        if let reading = moscowWeather {
+            label = "\(formatted), \(reading.condition.title.lowercased())"
+                + (reading.isRecent(at: .now) ? "" : " · сохранённая погода")
+        } else {
+            label = weather.enabled ? "Москва · погода пока недоступна" : "Погода Москвы выключена"
+        }
+        return Menu {
+            Text(label)
+            Button(weather.enabled ? "Выключить погоду" : "Включить погоду") { weather.toggle() }
+            Link("Open-Meteo · источник данных", destination: URL(string: "https://open-meteo.com/")!)
+        } label: {
+            Label(formatted, systemImage: condition == .clear && night ? "moon" : condition?.symbol ?? "cloud")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(cream)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 4)
+                .background(ink.opacity(0.9), in: RoundedRectangle(cornerRadius: 4))
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .accessibilityLabel(label)
+        .help(label)
     }
 
     private var statusIcon: String {
@@ -189,7 +236,10 @@ struct StudyView: View {
         if model.farm.ready { model.harvest() }
         else if model.running { model.pause() }
         else if model.canContinue { model.continueSession() }
-        else { window.showingSessionSetup = true }
+        else {
+            window.clearReview()
+            window.showingSessionSetup = true
+        }
     }
 
     private func toolbarButton(_ icon: String, _ title: String, emphasized: Bool = false,
@@ -207,20 +257,24 @@ struct StudyView: View {
     }
 }
 
+@MainActor
 private struct StudySessionSetup: View {
     private enum Step { case crop, topic }
 
     @ObservedObject var model: FarmModel
     let close: () -> Void
-    @State private var step = Step.crop
+    private let locked: Bool
+    @State private var step: Step
     @State private var crop: Crop
     @State private var topic: StudyTopic?
 
-    init(model: FarmModel, close: @escaping () -> Void) {
+    init(model: FarmModel, fromReview: Bool, reviewTopic: StudyTopic?, close: @escaping () -> Void) {
         self.model = model
         self.close = close
+        locked = model.farm.isCultivating
+        _step = State(initialValue: locked ? .topic : .crop)
         _crop = State(initialValue: model.farm.selected)
-        _topic = State(initialValue: model.farm.selectedTopic)
+        _topic = State(initialValue: fromReview ? reviewTopic : model.farm.selectedTopic)
     }
 
     var body: some View {
@@ -248,7 +302,7 @@ private struct StudySessionSetup: View {
             HStack {
                 Button("Отмена", action: close)
                     .keyboardShortcut(.cancelAction)
-                if step == .topic {
+                if step == .topic && !locked {
                     Button("Назад") { step = .crop }
                 }
                 Spacer()
@@ -353,10 +407,13 @@ private struct GoldButton: ButtonStyle {
 
 struct StudyBook: View {
     private enum Section: String, CaseIterable {
-        case plants = "Коллекция", awards = "Достижения", stats = "Статистика", history = "История"
+        case plants = "Коллекция", awards = "Награды", stats = "Статистика", history = "История"
+        case plan = "План", reviews = "Повторение"
     }
 
     @ObservedObject var model: FarmModel
+    @ObservedObject var preparation: PreparationModel
+    let startReview: (StudyTopic?) -> Void
     @State private var section = Section.plants
     private var farm: Farm { model.farm }
     private var calendar: Calendar { .autoupdatingCurrent }
@@ -374,11 +431,17 @@ struct StudyBook: View {
             case .awards: achievements
             case .stats: statistics
             case .history: history
+            case .plan: OlympiadPlanView(model: preparation)
+            case .reviews:
+                ReviewQueueView(model: preparation, canStart: !model.running && !farm.ready, start: startReview)
+            }
+            if (section == .plan || section == .reviews), let error = preparation.error {
+                Text(error).font(.caption).foregroundStyle(.orange)
             }
             Spacer(minLength: 0)
         }
         .padding(16)
-        .frame(minWidth: 370, minHeight: 340)
+        .frame(minWidth: 485, minHeight: 340)
         .foregroundStyle(cream)
         .background(ink)
         .preferredColorScheme(.dark)

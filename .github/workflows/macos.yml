@@ -100,6 +100,18 @@ jobs:
             ditto -c -k --sequesterRsrc --keepParent dist/StudyFarm.app "dist/StudyFarm-${EXPECTED_ARCH}.zip"
           } 2>&1 | tee "$RUNNER_TEMP/studyfarm.log"
 
+      - name: Check the Moscow weather endpoint
+        if: matrix.arch == 'arm64'
+        shell: bash
+        run: |
+          url='https://api.open-meteo.com/v1/forecast?latitude=55.7558&longitude=37.6176&current=temperature_2m,weather_code,is_day&timezone=Europe%2FMoscow'
+          if curl --fail --silent --show-error --max-time 12 "$url" |
+            python3 -c 'import json, sys; data = json.load(sys.stdin)["current"]; assert all(isinstance(data[key], (int, float)) for key in ["temperature_2m", "weather_code", "is_day"])'; then
+            echo '::notice::Open-Meteo returned current weather for Moscow'
+          else
+            echo '::warning::Live Open-Meteo check unavailable. Weather parsing uses a recorded response in unit tests.'
+          fi
+
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: StudyFarm-${{ matrix.arch }}

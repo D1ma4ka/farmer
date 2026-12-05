@@ -27,6 +27,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     #endif
 
     private var model: FarmModel?
+    private var preparation: PreparationModel?
+    private let weather = WeatherModel()
     private var setupOnLaunch = false
     private let state = FarmWindowState()
     private var farmWindow: NSWindow?
@@ -58,6 +60,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                 return
             }
             model = try FarmModel(storage: FarmStorage(file: folder.appendingPathComponent("farm.json")), accelerated: accelerated)
+            preparation = PreparationModel(profile: folder)
         } catch {
             showError("Не удалось открыть данные StudyFarm", details: error.localizedDescription)
             NSApp.terminate(nil)
@@ -178,7 +181,19 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             return
         }
         showFarm()
-        if !model.running && !model.farm.isCultivating { state.showingSessionSetup = true }
+        if !model.running && !model.farm.isCultivating {
+            state.clearReview()
+            state.showingSessionSetup = true
+        }
+    }
+
+    private func startReview(_ topic: StudyTopic?) {
+        guard let model, !model.running, !model.farm.ready else { return }
+        showFarm()
+        if state.showingSessionSetup { return }
+        state.fromReview = true
+        state.reviewTopic = topic
+        state.showingSessionSetup = true
     }
 
     @objc private func finishSession() { model?.finish() }
@@ -188,7 +203,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     @objc private func showFarm() {
         guard let model else { return }
         if farmWindow == nil {
-            let content = StudyView(model: model, window: state, togglePin: { [weak self] in self?.togglePin() },
+            let content = StudyView(model: model, window: state, weather: weather, togglePin: { [weak self] in self?.togglePin() },
                                     hideWindow: { [weak self] in self?.hideFarm() },
                                     openBook: { [weak self] in self?.showBook() })
             let window = NSWindow(
@@ -220,16 +235,18 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
 
     @objc private func showBook() {
-        guard let model else { return }
+        guard let model, let preparation else { return }
         if bookWindow == nil {
             let window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 408, height: 365),
+                contentRect: NSRect(x: 0, y: 0, width: 530, height: 425),
                 styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false
             )
             window.title = "Альбом StudyFarm"
-            window.contentMinSize = NSSize(width: 370, height: 340)
+            window.contentMinSize = NSSize(width: 485, height: 340)
             window.appearance = NSAppearance(named: .darkAqua)
-            window.contentView = NSHostingView(rootView: StudyBook(model: model))
+            window.contentView = NSHostingView(rootView: StudyBook(
+                model: model, preparation: preparation, startReview: { [weak self] in self?.startReview($0) }
+            ))
             window.isReleasedWhenClosed = false
             window.center()
             bookWindow = window
@@ -269,9 +286,13 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         if state.visible != visible { state.visible = visible }
         if visible {
             state.updateLight()
+            weather.refresh()
             guard lightTimer == nil else { return }
             let timer = Timer(timeInterval: 30, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.state.updateLight() }
+                MainActor.assumeIsolated {
+                    self?.state.updateLight()
+                    self?.weather.refresh()
+                }
             }
             timer.tolerance = 1
             lightTimer = timer

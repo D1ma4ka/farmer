@@ -46,11 +46,21 @@ public struct PixelArt {
     public static let worldWidth = 172
     public static let worldHeight = 72
 
-    public static func farm(night: Bool) -> PixelArt {
+    public static func farm(night: Bool, weather: FarmWeather = .clear) -> PixelArt {
         var art = PixelArt(worldWidth, worldHeight)
         art.rect(0, 0, 172, 37, night ? 0x263249 : 0xe7be87)
         art.rect(0, 15, 172, 22, night ? 0x303f54 : 0xf2d5a5)
-        if night {
+        if weather != .clear {
+            let storm = weather == .storm
+            art.rect(0, 0, 172, 37, night ? 0x343b55 : storm ? 0x69718a : 0x9caab5)
+            art.rect(0, 19, 172, 18, night ? 0x474e66 : storm ? 0x82879a : 0xb5c1c6)
+            let clouds: UInt32 = night ? 0x596077 : storm ? 0x535973 : 0xd2d8d9
+            for (x, y, w) in [(0, 7, 46), (39, 13, 51), (94, 6, 48), (133, 16, 43)] {
+                art.rect(x, y, w, 4, clouds)
+                art.rect(x + 6, y - 3, w - 16, 4, clouds)
+                art.rect(x + 14, y - 5, w - 27, 4, clouds)
+            }
+        } else if night {
             art.oval(131, 5, 11, 11, 0xf8e2a5)
             art.oval(135, 3, 10, 10, 0x263249)
             for x in stride(from: 4, to: 169, by: 11) where !(125...146).contains(x) {
@@ -122,6 +132,49 @@ public struct PixelArt {
             art.rect(x, y, 1, 2, night ? 0x476853 : 0x517942)
             art.dot(x, y - 1, night ? 0xc2a482 : 0xf6d99a)
             art.dot(x + 1, y, night ? 0x9e8589 : 0xd99b7f)
+        }
+        if weather == .snow {
+            let snow: UInt32 = night ? 0xa2b4c6 : 0xe9f1f0
+            let shade: UInt32 = night ? 0x788da6 : 0xc3d2db
+            for (x, y, size) in [(1, 53, 18), (18, 54, 15), (3, 64, 21), (58, 60, 16),
+                                 (70, 67, 25), (97, 68, 34), (149, 56, 20), (147, 66, 25), (29, 49, 5)] {
+                art.oval(x, y + 1, size, 4, shade)
+                art.oval(x + 1, y, size - 2, 4, snow)
+            }
+            art.rect(37, 18, 5, 1, snow)
+            art.rect(35, 20, 7, 1, snow)
+            art.rect(22, 32, 34, 1, snow)
+        } else if weather == .fog {
+            for (x, y, width) in [(2, 32, 46), (51, 36, 44), (104, 35, 51), (137, 40, 35)] {
+                art.rect(x, y, width, 1, night ? 0x8795a1 : 0xd0d5cb)
+                art.rect(x + 4, y + 1, width - 8, 1, night ? 0x768894 : 0xbecac0)
+            }
+        } else if weather == .rain || weather == .storm {
+            let puddle: UInt32 = night ? 0x596c86 : 0x91a9b1
+            for (x, y, width) in [(3, 61, 16), (39, 60, 14), (68, 68, 12), (148, 57, 14)] {
+                art.oval(x, y, width, 3, puddle)
+            }
+        }
+        return art
+    }
+
+    public static let precipitationFrames = 12
+
+    public static func precipitation(_ weather: FarmWeather, frame: Int) -> PixelArt {
+        var art = PixelArt(worldWidth, worldHeight)
+        guard weather.hasPrecipitation else { return art }
+        let snow = weather == .snow
+        let frame = (frame % precipitationFrames + precipitationFrames) % precipitationFrames
+        for index in 0..<(snow ? 42 : weather == .storm ? 64 : 48) {
+            let drift = snow ? (frame < 6 ? frame : 12 - frame) : -frame * 2
+            let x = (index * 59 + index * index * 3 + drift + worldWidth) % worldWidth
+            let y = (index * 7 + index * index + frame * (snow ? 6 : 12)) % worldHeight
+            if snow {
+                art.rect(x, y, index % 5 == 0 ? 2 : 1, 1, index.isMultiple(of: 3) ? 0xffffff : 0xcadbe0)
+            } else {
+                art.rect(x, y, 1, 2, 0x9cbccf)
+                art.rect(x + 1, y - 2, 1, 2, 0x739bb9)
+            }
         }
         return art
     }
