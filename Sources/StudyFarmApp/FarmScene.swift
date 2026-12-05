@@ -95,7 +95,7 @@ private final class FarmScene: SKScene {
         let facingLeft: Bool
     }
 
-    init() {
+    override init() {
         super.init(size: CGSize(width: PixelArt.worldWidth, height: PixelArt.worldHeight))
         scaleMode = .aspectFit
         backgroundColor = .black
