@@ -1,0 +1,328 @@
+#if os(macOS)
+import SwiftUI
+import StudyFarmCore
+
+private let ink = Color(red: 0.13, green: 0.17, blue: 0.14)
+private let panel = Color(red: 0.17, green: 0.22, blue: 0.17)
+private let cream = Color(red: 0.98, green: 0.93, blue: 0.82)
+private let muted = Color(red: 0.78, green: 0.80, blue: 0.69)
+private let gold = Color(red: 0.98, green: 0.79, blue: 0.45)
+
+@MainActor
+final class FarmWindowState: ObservableObject {
+    @Published var pinned = false
+    @Published var visible = false
+    @Published var night = false
+
+    func updateLight(at date: Date = Date()) {
+        let hour = Calendar.autoupdatingCurrent.component(.hour, from: date)
+        let isNight = hour < 6 || hour >= 19
+        if night != isNight { night = isNight }
+    }
+}
+
+struct StudyView: View {
+    @ObservedObject var model: FarmModel
+    @ObservedObject var window: FarmWindowState
+    let togglePin: () -> Void
+    let hideWindow: () -> Void
+    let openBook: () -> Void
+
+    private var crop: Crop { model.farm.selected }
+    private var seconds: TimeInterval { model.farm.plant(crop).seconds }
+    private var progress: Double { seconds / crop.requiredSeconds }
+    private var status: String {
+        if model.saveError { return "Ошибка записи прогресса" }
+        if model.farm.ready { return "Урожай созрел" }
+        if model.running { return "Занятие \(clockText(model.sessionSeconds))" }
+        if seconds > 0 { return "На паузе" }
+        return "Грядка ждёт"
+    }
+
+    var body: some View {
+        VStack(spacing: 7) {
+            HStack(spacing: 10) {
+                Menu {
+                    ForEach(Crop.allCases, id: \.self) { item in
+                        Button {
+                            model.select(item)
+                        } label: {
+                            if item == crop {
+                                Label(optionTitle(item), systemImage: "checkmark")
+                            } else {
+                                Text(optionTitle(item))
+                            }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "leaf.fill")
+                            .foregroundStyle(gold)
+                        Text(crop.name)
+                            .fontWeight(.semibold)
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 8, weight: .semibold))
+                    }
+                    .fixedSize()
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .accessibilityLabel("Культура: \(crop.name)")
+                .disabled(model.running)
+                .help(model.running ? "Приостановите занятие, чтобы выбрать культуру" : "Выбрать культуру")
+
+                if model.accelerated {
+                    Text("Тест ×3600")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(gold)
+                }
+
+                Spacer(minLength: 0)
+                toolbarButton("book.closed", "Альбом и статистика", action: openBook)
+                toolbarButton(window.pinned ? "pin.fill" : "pin", window.pinned ? "Открепить окно" : "Закрепить окно",
+                              emphasized: window.pinned, action: togglePin)
+                toolbarButton("menubar.arrow.up.rectangle", "Свернуть в строку меню", action: hideWindow)
+            }
+            .frame(height: 22)
+
+            FarmCanvas(
+                crop: crop, stage: crop.stage(at: seconds), running: model.running,
+                visible: window.visible, night: window.night, harvest: model.lastHarvest,
+                harvestSequence: model.harvestSequence
+            )
+            .frame(width: 344, height: 144)
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .overlay {
+                RoundedRectangle(cornerRadius: 8).strokeBorder(cream.opacity(0.18), lineWidth: 1)
+            }
+            .accessibilityLabel("Ферма. \(window.night ? "Ночь" : "День"). \(crop.name), стадия \(crop.stage(at: seconds) + 1) из 6")
+
+            VStack(spacing: 5) {
+                HStack {
+                    Label(status, systemImage: statusIcon)
+                        .labelStyle(.titleAndIcon)
+                        .foregroundStyle(model.saveError ? Color.orange : gold)
+                    Spacer()
+                    Text("\(clockText(seconds)) / \(clockText(crop.requiredSeconds))")
+                        .monospacedDigit()
+                        .accessibilityLabel("Прошло \(durationText(seconds)) из \(durationText(crop.requiredSeconds))")
+                }
+                .font(.system(size: 11, weight: .medium))
+                GeometryReader { geometry in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(cream.opacity(0.17))
+                        Capsule().fill(gold).frame(width: geometry.size.width * progress)
+                    }
+                }
+                .frame(height: 4)
+                .accessibilityHidden(true)
+            }
+
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("До урожая")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(muted)
+                    Text(clockText(crop.requiredSeconds - seconds, roundingUp: true))
+                        .font(.system(size: 18, weight: .semibold, design: .monospaced))
+                        .contentTransition(.identity)
+                }
+                .accessibilityElement(children: .combine)
+                Spacer(minLength: 2)
+                Button(action: primaryAction) {
+                    Label(primaryTitle, systemImage: primaryIcon)
+                        .font(.system(size: 12, weight: .semibold))
+                        .frame(minWidth: 102)
+                }
+                .buttonStyle(GoldButton())
+                .keyboardShortcut(.space, modifiers: [])
+            }
+            .frame(height: 34)
+        }
+        .padding(8)
+        .frame(width: 360, height: 259)
+        .foregroundStyle(cream)
+        .background(ink)
+        .preferredColorScheme(.dark)
+    }
+
+    private func optionTitle(_ item: Crop) -> String {
+        "\(item.name) · \(durationText(item.requiredSeconds))"
+    }
+
+    private var statusIcon: String {
+        if model.saveError { return "exclamationmark.triangle" }
+        if model.farm.ready { return "sparkle" }
+        if model.running { return "timer" }
+        if seconds > 0 { return "pause.circle" }
+        return "leaf"
+    }
+
+    private var primaryTitle: String {
+        if model.farm.ready { return "Собрать" }
+        if model.running { return "Пауза" }
+        return seconds > 0 ? "Продолжить" : "Начать"
+    }
+
+    private var primaryIcon: String {
+        if model.farm.ready { return "basket.fill" }
+        return model.running ? "pause.fill" : "play.fill"
+    }
+
+    private func primaryAction() {
+        if model.farm.ready { model.harvest() }
+        else { model.toggle() }
+    }
+
+    private func toolbarButton(_ icon: String, _ title: String, emphasized: Bool = false,
+                               action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(emphasized ? gold : cream)
+                .frame(width: 21, height: 22)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .help(title)
+    }
+}
+
+private struct GoldButton: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(ink)
+            .padding(.horizontal, 12)
+            .frame(height: 32)
+            .background(gold.opacity(configuration.isPressed ? 0.75 : 1), in: RoundedRectangle(cornerRadius: 6))
+            .opacity(enabled ? 1 : 0.45)
+    }
+}
+
+struct StudyBook: View {
+    private enum Section: String, CaseIterable {
+        case plants = "Коллекция", stats = "Статистика", history = "История"
+    }
+
+    @ObservedObject var model: FarmModel
+    @State private var section = Section.plants
+    private var farm: Farm { model.farm }
+    private var calendar: Calendar { .autoupdatingCurrent }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Picker("Раздел альбома", selection: $section) {
+                ForEach(Section.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+
+            switch section {
+            case .plants: collection
+            case .stats: statistics
+            case .history: history
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(16)
+        .frame(minWidth: 370, minHeight: 340)
+        .foregroundStyle(cream)
+        .background(ink)
+        .preferredColorScheme(.dark)
+    }
+
+    private var collection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            let unlocked = Crop.allCases.filter { farm.plant($0).harvested > 0 }.count
+            Text("Собрано культур: \(unlocked) из \(Crop.allCases.count)")
+                .font(.subheadline)
+                .foregroundStyle(muted)
+            ScrollView {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 2), spacing: 8) {
+                    ForEach(Crop.allCases, id: \.self) { crop in
+                        let count = farm.plant(crop).harvested
+                        HStack(spacing: 7) {
+                            PlantImage(crop: crop)
+                                .frame(width: 48, height: 42)
+                                .saturation(count == 0 ? 0.25 : 1)
+                                .opacity(count == 0 ? 0.46 : 1)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(crop.name).font(.system(size: 11, weight: .semibold))
+                                Text("Урожай: \(count)").font(.caption).foregroundStyle(count == 0 ? muted : gold)
+                            }
+                            .lineLimit(1)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(5)
+                        .background(panel, in: RoundedRectangle(cornerRadius: 7))
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+            }
+        }
+    }
+
+    private var statistics: some View {
+        let now = Date()
+        return VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text("Общее время подготовки").font(.subheadline).foregroundStyle(muted)
+                Text(durationText(farm.total)).font(.system(size: 28, weight: .semibold)).foregroundStyle(gold)
+            }
+            .padding(.vertical, 4)
+            metric("Сегодня", durationText(farm.studyTime(.day, now: now, calendar: calendar)))
+            metric("На этой неделе", durationText(farm.studyTime(.weekOfYear, now: now, calendar: calendar)))
+            metric("В этом месяце", durationText(farm.studyTime(.month, now: now, calendar: calendar)))
+            Divider()
+            metric("Рекорд дней подряд", String(farm.longestStreak(calendar: calendar)))
+        }
+    }
+
+    private func metric(_ label: String, _ value: String) -> some View {
+        HStack {
+            Text(label).foregroundStyle(muted)
+            Spacer()
+            Text(value).monospacedDigit().foregroundStyle(cream)
+        }
+        .padding(7)
+        .background(panel, in: RoundedRectangle(cornerRadius: 6))
+    }
+
+    private var history: some View {
+        Group {
+            if farm.sessions.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Учебных сессий пока нет").font(.headline)
+                    Text("Первое занятие появится здесь после запуска таймера.").foregroundStyle(muted)
+                }
+                .padding()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(panel, in: RoundedRectangle(cornerRadius: 7))
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 6) {
+                        ForEach(farm.sessions.reversed()) { session in
+                            HStack {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(session.crop.name).fontWeight(.medium)
+                                    Text(session.startedAt.formatted(.dateTime.day().month().year().hour().minute().locale(Locale(identifier: "ru_RU"))))
+                                        .font(.caption)
+                                        .foregroundStyle(muted)
+                                }
+                                Spacer()
+                                Text(durationText(session.seconds)).foregroundStyle(gold).monospacedDigit()
+                            }
+                            .padding(8)
+                            .background(panel, in: RoundedRectangle(cornerRadius: 6))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+#endif

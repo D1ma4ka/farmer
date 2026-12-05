@@ -1,0 +1,51 @@
+name: StudyFarm for macOS
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: studyfarm-macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: macOS · ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Run unit tests
+        run: xcrun swift test
+
+      - name: Build and verify StudyFarm.app
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: |
+          ./scripts/build-app.sh
+          lipo -verify_arch "$EXPECTED_ARCH" dist/StudyFarm.app/Contents/MacOS/StudyFarm
+          ditto -c -k --sequesterRsrc --keepParent dist/StudyFarm.app "dist/StudyFarm-${EXPECTED_ARCH}.zip"
+
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: StudyFarm-${{ matrix.arch }}
+          path: dist/StudyFarm-${{ matrix.arch }}.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
