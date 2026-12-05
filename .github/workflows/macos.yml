@@ -68,17 +68,27 @@ jobs:
               printf 'error: WidgetKit needs the Swift widget entry after launching the extension\n' >&2
               exit 1
             fi
-            if ! codesign -d --entitlements - --xml "$widget" | python3 -c '
+            signed_entitlements="$RUNNER_TEMP/studyfarm-widget-entitlements.plist"
+            codesign -d --entitlements :- "$widget" > "$signed_entitlements"
+            python3 - "$signed_entitlements" <<'PY'
+          import pathlib
           import plistlib
           import sys
-          entitlements = plistlib.load(sys.stdin.buffer)
+
+          data = pathlib.Path(sys.argv[1]).read_bytes()
+          if data.startswith(bytes.fromhex("fade7171")):
+              data = data[8:]
+          try:
+              entitlements = plistlib.loads(data)
+          except (ValueError, plistlib.InvalidFileException) as error:
+              sys.exit(f"error: cannot decode signed widget entitlements ({len(data)} bytes): {error}")
+
           expected = ["/Library/Application Support/StudyFarm/Widget/"]
           actual = entitlements.get("com.apple.security.temporary-exception.files.home-relative-path.read-only")
-          sys.exit(0 if entitlements.get("com.apple.security.app-sandbox") and actual == expected else 1)
-          '; then
-              printf 'error: signed widget cannot read its farm status snapshot\n' >&2
-              exit 1
-            fi
+          sandbox = entitlements.get("com.apple.security.app-sandbox")
+          if sandbox is not True or actual != expected:
+              sys.exit(f"error: widget has unexpected signed entitlements: sandbox={sandbox!r}, read-only={actual!r}")
+          PY
             if ! pluginkit -a "$widget"; then
               printf 'error: macOS could not register the StudyFarm widget\n' >&2
               exit 1
