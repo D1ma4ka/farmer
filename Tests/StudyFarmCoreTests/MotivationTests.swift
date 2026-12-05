@@ -43,6 +43,32 @@ final class MotivationTests: XCTestCase {
         }
     }
 
+    func testNewMilestonesTrackPracticeAndDistinctTopics() {
+        let start = Date(timeIntervalSince1970: 1_767_225_600)
+        var clock = StudyClock()
+        var uptime = 0.0
+        for topic in [StudyTopic.municipalPractice, .regionalPractice, .graphs, .strings, .binarySearch] {
+            XCTAssertTrue(clock.prepareSession(crop: .pumpkin, topic: topic))
+            clock.start(at: uptime, date: start.addingTimeInterval(uptime))
+            uptime += topic == .municipalPractice ? 3600 : 60
+            clock.pause(at: uptime, date: start.addingTimeInterval(uptime), calendar: calendar)
+        }
+
+        let progress = AchievementProgress(farm: clock.farm, calendar: calendar)
+        XCTAssertEqual(Achievement.allCases.count, 24)
+        XCTAssertTrue(progress.unlocked(.firstTopic))
+        XCTAssertTrue(progress.unlocked(.fiveTopics))
+        XCTAssertTrue(progress.unlocked(.halfHour))
+        XCTAssertTrue(progress.unlocked(.municipalHour))
+        XCTAssertEqual(progress.fraction(.regionalHour), 1.0 / 60)
+        XCTAssertFalse(progress.unlocked(.goldenPumpkin))
+
+        clock.start(at: uptime, date: start.addingTimeInterval(uptime))
+        clock.advance(to: uptime + Crop.pumpkin.requiredSeconds, date: start, calendar: calendar)
+        XCTAssertEqual(clock.harvest(), .pumpkin)
+        XCTAssertTrue(AchievementProgress(farm: clock.farm, calendar: calendar).unlocked(.goldenPumpkin))
+    }
+
     func testDailyEncouragementUsesLocalDayAndVariesWithoutEarlyRepeats() throws {
         XCTAssertGreaterThanOrEqual(Encouragement.phrases.count, 30)
         XCTAssertTrue(Encouragement.phrases.contains("D1ma4ka, у тебя все получится!"))

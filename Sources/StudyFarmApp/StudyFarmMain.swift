@@ -27,6 +27,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     #endif
 
     private var model: FarmModel?
+    private var setupOnLaunch = false
     private let state = FarmWindowState()
     private var farmWindow: NSWindow?
     private var bookWindow: NSWindow?
@@ -67,6 +68,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         installMenus()
         observeWorkspace()
         showFarm()
+        if setupOnLaunch { beginSessionSetup() }
     }
 
     private func secureProfile(_ folder: URL) -> Bool {
@@ -93,6 +95,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         let appRoot = NSMenuItem()
         let app = NSMenu()
         app.addItem(command("Показать ферму", #selector(showFarm), key: "1"))
+        app.addItem(command("Новое занятие…", #selector(beginSessionSetup), key: "n"))
         app.addItem(command("Альбом и статистика", #selector(showBook), key: "2"))
         app.addItem(command("Свернуть в строку меню", #selector(hideFarm)))
         app.addItem(command("Закрыть окно", #selector(closeKeyWindow), key: "w"))
@@ -107,6 +110,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         menu.addItem(command("Показать ферму", #selector(showFarm)))
         let study = command("Начать занятие", #selector(studyAction))
         menu.addItem(study)
+        menu.addItem(command("Новое занятие…", #selector(beginSessionSetup)))
         studyItem = study
         let finish = command("Завершить занятие", #selector(finishSession))
         menu.addItem(finish)
@@ -143,7 +147,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         button?.toolTip = accelerated ? "StudyFarm · режим разработки" : "StudyFarm"
         button?.setAccessibilityLabel(farm.ready ? "StudyFarm: урожай созрел" : "StudyFarm")
         studyItem?.title = farm.ready ? "Собрать урожай" : running ? "Пауза" :
-            farm.plant(crop).seconds > 0 ? "Продолжить занятие" : "Начать занятие"
+            sessionSeconds > 0 ? "Продолжить занятие" : "Начать занятие…"
         finishItem?.isEnabled = running || sessionSeconds > 0
     }
 
@@ -156,7 +160,18 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     @objc private func studyAction() {
         guard let model else { return }
         if model.farm.ready { model.harvest() }
-        else { model.toggle() }
+        else if model.running { model.pause() }
+        else if model.canContinue { model.continueSession() }
+        else { beginSessionSetup() }
+    }
+
+    @objc private func beginSessionSetup() {
+        guard let model else {
+            setupOnLaunch = true
+            return
+        }
+        showFarm()
+        if !model.running { state.showingSessionSetup = true }
     }
 
     @objc private func finishSession() { model?.finish() }
@@ -192,6 +207,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
 
     @objc private func hideFarm() {
+        state.showingSessionSetup = false
         farmWindow?.orderOut(nil)
         refreshVisibility()
     }
@@ -279,7 +295,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     func applicationDidUnhide(_ notification: Notification) { refreshVisibility() }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        if urls.contains(where: { $0.scheme == "studyfarm" && $0.host == "farm" }) { showFarm() }
+        let routes = urls.filter { $0.scheme == "studyfarm" }.compactMap(\.host)
+        if routes.contains("start") { beginSessionSetup() }
+        else if routes.contains("farm") { showFarm() }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {

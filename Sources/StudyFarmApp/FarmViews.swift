@@ -13,6 +13,7 @@ final class FarmWindowState: ObservableObject {
     @Published var pinned = false
     @Published var visible = false
     @Published var night = false
+    @Published var showingSessionSetup = false
 
     func updateLight(at date: Date = Date()) {
         let hour = Calendar.autoupdatingCurrent.component(.hour, from: date)
@@ -42,34 +43,10 @@ struct StudyView: View {
     var body: some View {
         VStack(spacing: 7) {
             HStack(spacing: 10) {
-                Menu {
-                    ForEach(Crop.allCases, id: \.self) { item in
-                        Button {
-                            model.select(item)
-                        } label: {
-                            if item == crop {
-                                Label(optionTitle(item), systemImage: "checkmark")
-                            } else {
-                                Text(optionTitle(item))
-                            }
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "leaf.fill")
-                            .foregroundStyle(gold)
-                        Text("Грядка").foregroundStyle(muted)
-                        Text(crop.name).fontWeight(.semibold)
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 8, weight: .semibold))
-                    }
-                    .fixedSize()
-                }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .accessibilityLabel("Культура: \(crop.name)")
-                .help(model.running ? "При смене культуры занятие встанет на паузу" : "Выбрать культуру")
+                Label(crop.name, systemImage: "leaf.fill")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(gold)
+                    .accessibilityLabel("Культура: \(crop.name)")
 
                 if model.accelerated {
                     Text("Тест ×3600")
@@ -78,6 +55,9 @@ struct StudyView: View {
                 }
 
                 Spacer(minLength: 0)
+                if !model.running && (model.canContinue || model.farm.ready) {
+                    toolbarButton("plus", "Новое занятие") { window.showingSessionSetup = true }
+                }
                 toolbarButton("book.closed", "Альбом и статистика", action: openBook)
                 toolbarButton(window.pinned ? "pin.fill" : "pin", window.pinned ? "Открепить окно" : "Закрепить окно",
                               emphasized: window.pinned, action: togglePin)
@@ -85,7 +65,13 @@ struct StudyView: View {
             }
             .frame(height: 22)
 
-            topicMenu
+            Label(model.farm.selectedTopic?.title ?? "Без темы", systemImage: "tag")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(muted)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, minHeight: 22, alignment: .leading)
+                .padding(.horizontal, 7)
+                .background(panel, in: RoundedRectangle(cornerRadius: 5))
 
             FarmCanvas(
                 crop: crop, stage: crop.stage(at: seconds), running: model.running,
@@ -168,57 +154,9 @@ struct StudyView: View {
         .foregroundStyle(cream)
         .background(ink)
         .preferredColorScheme(.dark)
-    }
-
-    private var topicMenu: some View {
-        Menu {
-            topicOption(nil)
-            ForEach(StudyTopic.Group.allCases, id: \.self) { group in
-                Menu(group.rawValue) {
-                    ForEach(group.topics, id: \.self) { topicOption($0) }
-                }
-            }
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "tag").foregroundStyle(gold)
-                Text("Тема").foregroundStyle(muted)
-                Text(model.farm.selectedTopic?.title ?? "Без темы")
-                    .fontWeight(.semibold)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 8, weight: .semibold))
-            }
-            .font(.system(size: 11))
-            .padding(.horizontal, 7)
-            .frame(height: 22)
-            .background(panel, in: RoundedRectangle(cornerRadius: 5))
+        .sheet(isPresented: $window.showingSessionSetup) {
+            StudySessionSetup(model: model) { window.showingSessionSetup = false }
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .accessibilityLabel("Тема занятия: \(model.farm.selectedTopic?.title ?? "Без темы")")
-        .help(model.running ? "Смена темы поставит таймер на паузу" : "Выбрать тему занятия")
-    }
-
-    private func topicOption(_ topic: StudyTopic?) -> some View {
-        let title = topic?.title ?? "Без темы"
-        return Button {
-            model.selectTopic(topic)
-        } label: {
-            if topic == model.farm.selectedTopic {
-                Label(title, systemImage: "checkmark")
-            } else {
-                Text(title)
-            }
-        }
-    }
-
-    private func optionTitle(_ item: Crop) -> String {
-        let growth = model.farm.plant(item).seconds
-        let duration = durationText(item.requiredSeconds)
-        if growth >= item.requiredSeconds { return "\(item.name) · Созрело" }
-        if growth > 0 { return "\(item.name) · \(durationText(growth)) / \(duration)" }
-        return "\(item.name) · \(duration)"
     }
 
     private var statusIcon: String {
@@ -232,7 +170,7 @@ struct StudyView: View {
     private var primaryTitle: String {
         if model.farm.ready { return "Собрать" }
         if model.running { return "Пауза" }
-        return seconds > 0 ? "Продолжить" : "Начать"
+        return model.canContinue ? "Продолжить" : "Начать"
     }
 
     private var primaryIcon: String {
@@ -242,7 +180,9 @@ struct StudyView: View {
 
     private func primaryAction() {
         if model.farm.ready { model.harvest() }
-        else { model.toggle() }
+        else if model.running { model.pause() }
+        else if model.canContinue { model.continueSession() }
+        else { window.showingSessionSetup = true }
     }
 
     private func toolbarButton(_ icon: String, _ title: String, emphasized: Bool = false,
@@ -257,6 +197,137 @@ struct StudyView: View {
         .buttonStyle(.plain)
         .accessibilityLabel(title)
         .help(title)
+    }
+}
+
+private struct StudySessionSetup: View {
+    private enum Step { case crop, topic }
+
+    @ObservedObject var model: FarmModel
+    let close: () -> Void
+    @State private var step = Step.crop
+    @State private var crop: Crop
+    @State private var topic: StudyTopic?
+
+    init(model: FarmModel, close: @escaping () -> Void) {
+        self.model = model
+        self.close = close
+        _crop = State(initialValue: model.farm.selected)
+        _topic = State(initialValue: model.farm.selectedTopic)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(step == .crop ? "Что выращиваем?" : "Какая тема?")
+                .font(.title2.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+            if step == .topic {
+                Label(crop.name, systemImage: "leaf.fill")
+                    .font(.subheadline)
+                    .foregroundStyle(gold)
+            }
+
+            ScrollView {
+                if step == .crop { crops }
+                else { topics }
+            }
+
+            if model.saveError {
+                Text("Не удалось записать занятие. Попробуйте ещё раз.")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
+
+            HStack {
+                Button("Отмена", action: close)
+                    .keyboardShortcut(.cancelAction)
+                if step == .topic {
+                    Button("Назад") { step = .crop }
+                }
+                Spacer()
+                if step == .topic {
+                    Button("Начать занятие") {
+                        if model.beginSession(crop: crop, topic: topic) { close() }
+                    }
+                    .buttonStyle(GoldButton())
+                    .keyboardShortcut(.defaultAction)
+                }
+            }
+        }
+        .padding(14)
+        .frame(width: 350, height: 330)
+        .foregroundStyle(cream)
+        .background(ink)
+        .preferredColorScheme(.dark)
+    }
+
+    private var crops: some View {
+        LazyVStack(spacing: 5) {
+            ForEach(Crop.allCases, id: \.self) { item in
+                let seconds = model.farm.plant(item).seconds
+                Button {
+                    if seconds >= item.requiredSeconds {
+                        if model.collect(item) { close() }
+                    } else {
+                        crop = item
+                        step = .topic
+                    }
+                } label: {
+                    HStack(spacing: 8) {
+                        PlantImage(crop: item).frame(width: 32, height: 28)
+                        Text(item.name).fontWeight(.medium)
+                        Spacer(minLength: 4)
+                        Text(cropDetail(item, seconds: seconds))
+                            .font(.caption)
+                            .foregroundStyle(muted)
+                        Image(systemName: seconds >= item.requiredSeconds ? "basket" : "chevron.right")
+                            .font(.caption)
+                            .foregroundStyle(gold)
+                    }
+                    .padding(.horizontal, 7)
+                    .frame(height: 32)
+                    .background(panel, in: RoundedRectangle(cornerRadius: 5))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private var topics: some View {
+        LazyVStack(alignment: .leading, spacing: 5) {
+            topicButton(nil)
+            ForEach(StudyTopic.Group.allCases, id: \.self) { group in
+                Text(group.rawValue)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(muted)
+                    .padding(.top, 5)
+                ForEach(group.topics, id: \.self) { topicButton($0) }
+            }
+        }
+    }
+
+    private func topicButton(_ option: StudyTopic?) -> some View {
+        Button {
+            topic = option
+        } label: {
+            HStack {
+                Text(option?.title ?? "Без темы").font(.system(size: 12))
+                Spacer()
+                if topic == option { Image(systemName: "checkmark").foregroundStyle(gold) }
+            }
+            .padding(6)
+            .background(panel, in: RoundedRectangle(cornerRadius: 4))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(topic == option ? .isSelected : [])
+    }
+
+    private func cropDetail(_ item: Crop, seconds: TimeInterval) -> String {
+        if seconds >= item.requiredSeconds { return "Собрать урожай" }
+        let duration = durationText(item.requiredSeconds)
+        return seconds > 0 ? "\(durationText(seconds)) / \(duration)" : duration
     }
 }
 

@@ -33,6 +33,36 @@ final class StudyTopicTests: XCTestCase {
         XCTAssertEqual(clock.farm.plant(.radish).seconds, 35)
     }
 
+    func testPreparingNewSessionKeepsGrowthAndCreatesSeparateHistoryWithSameChoices() throws {
+        var clock = StudyClock()
+        XCTAssertTrue(clock.prepareSession(crop: .wheat, topic: .graphs))
+        clock.start(at: 0, date: date)
+        XCTAssertFalse(clock.prepareSession(crop: .radish, topic: .problems))
+        clock.pause(at: 60, date: date.addingTimeInterval(60), calendar: calendar)
+
+        XCTAssertTrue(clock.prepareSession(crop: .wheat, topic: .graphs))
+        XCTAssertEqual(clock.farm.plant(.wheat).seconds, 60)
+        let data = try JSONEncoder().encode(clock.farm)
+        clock = StudyClock(farm: try JSONDecoder().decode(Farm.self, from: data))
+        XCTAssertEqual(clock.farm.selected, .wheat)
+        XCTAssertEqual(clock.farm.selectedTopic, .graphs)
+        clock.start(at: 70, date: date.addingTimeInterval(70))
+        clock.pause(at: 100, date: date.addingTimeInterval(100), calendar: calendar)
+        XCTAssertEqual(clock.farm.sessions.map(\.topic), [.graphs, .graphs])
+        XCTAssertEqual(clock.farm.sessions.map(\.seconds), [60, 30])
+        XCTAssertEqual(clock.farm.plant(.wheat).seconds, 90)
+    }
+
+    func testRipePlantCannotStartAndLeavesOriginalChoicesIntact() {
+        var clock = StudyClock()
+        clock.start(at: 0, date: date)
+        clock.advance(to: Crop.radish.requiredSeconds, date: date, calendar: calendar)
+        XCTAssertTrue(clock.prepareSession(crop: .wheat, topic: .municipalPractice))
+        let farm = clock.farm
+        XCTAssertFalse(clock.prepareSession(crop: .radish, topic: .problems))
+        XCTAssertEqual(clock.farm, farm)
+    }
+
     func testOldSaveWithoutTopicsLoadsAndNewSelectionPersists() throws {
         var clock = StudyClock()
         clock.start(at: 0, date: date)

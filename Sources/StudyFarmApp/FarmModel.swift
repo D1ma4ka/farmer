@@ -34,13 +34,22 @@ final class FarmModel: ObservableObject {
 
     private var rate: Double { accelerated ? 3600 : 1 }
 
-    func toggle() {
-        if clock.running { _ = pause() }
-        else { start() }
+    var canContinue: Bool { !running && !farm.ready && sessionSeconds > 0 }
+
+    func beginSession(crop: Crop, topic: StudyTopic?) -> Bool {
+        guard !clock.running, persist() else { return false }
+        var proposed = clock
+        guard proposed.prepareSession(crop: crop, topic: topic), commit(proposed) else { return false }
+        startTimer()
+        return true
     }
 
-    func start() {
-        guard !clock.running, !clock.farm.ready, persist() else { return }
+    func continueSession() {
+        guard canContinue, persist() else { return }
+        startTimer()
+    }
+
+    private func startTimer() {
         clock.start(at: ProcessInfo.processInfo.systemUptime, date: Date())
         nextEncouragement()
         publish()
@@ -62,29 +71,19 @@ final class FarmModel: ObservableObject {
         publish()
     }
 
-    func select(_ crop: Crop) {
-        guard crop != clock.farm.selected else { return }
-        guard clock.running ? pause() : persist() else { return }
+    func harvest() {
+        _ = collect(farm.selected)
+    }
+
+    func collect(_ crop: Crop) -> Bool {
+        guard !clock.running, persist() else { return false }
         var proposed = clock
         proposed.select(crop)
-        _ = commit(proposed)
-    }
-
-    func selectTopic(_ topic: StudyTopic?) {
-        guard topic != clock.farm.selectedTopic else { return }
-        guard clock.running ? pause() : persist() else { return }
-        var proposed = clock
-        proposed.selectTopic(topic)
-        _ = commit(proposed)
-    }
-
-    func harvest() {
-        guard persist() else { return }
-        var proposed = clock
-        guard let crop = proposed.harvest(), commit(proposed) else { return }
+        guard proposed.harvest() != nil, commit(proposed) else { return false }
         lastHarvest = crop
         harvestSequence += 1
         nextEncouragement()
+        return true
     }
 
     func nextEncouragement() {

@@ -48,7 +48,11 @@ public enum Encouragement {
 }
 
 public enum Achievement: String, CaseIterable {
-    case start, hour, tenHours, firstHarvest, fiveHarvests, allCrops, threeDays, sevenDays
+    case start, halfHour, hour, threeHours, tenHours, twentyFiveHours, fiftyHours
+    case firstHarvest, fiveHarvests, twentyHarvests, fourCrops, allCrops
+    case firstWheat, firstCorn, firstWatermelon, goldenPumpkin
+    case threeDays, sevenDays, fourteenDays, thirtyDays
+    case firstTopic, fiveTopics, municipalHour, regionalHour
 
     public var title: String {
         switch self {
@@ -60,6 +64,22 @@ public enum Achievement: String, CaseIterable {
         case .allCrops: return "Богатый огород"
         case .threeDays: return "Три дня подряд"
         case .sevenDays: return "Неделя заботы"
+        case .halfHour: return "Первый подход"
+        case .threeHours: return "Три часа практики"
+        case .twentyFiveHours: return "Долгий сезон"
+        case .fiftyHours: return "Большой сезон"
+        case .twentyHarvests: return "Щедрая ферма"
+        case .fourCrops: return "Четыре грядки"
+        case .firstWheat: return "Первый сноп"
+        case .firstCorn: return "Полный початок"
+        case .firstWatermelon: return "Летний урожай"
+        case .goldenPumpkin: return "Золото с грядки"
+        case .fourteenDays: return "Две недели подряд"
+        case .thirtyDays: return "Тридцать дней подряд"
+        case .firstTopic: return "Занятие с темой"
+        case .fiveTopics: return "Пять тем"
+        case .municipalHour: return "Муниципальная практика"
+        case .regionalHour: return "Региональная практика"
         }
     }
 
@@ -73,6 +93,22 @@ public enum Achievement: String, CaseIterable {
         case .allCrops: return "Собрать все восемь культур"
         case .threeDays: return "Заниматься три дня подряд"
         case .sevenDays: return "Заниматься семь дней подряд"
+        case .halfHour: return "Набрать полчаса занятий"
+        case .threeHours: return "Набрать три часа занятий"
+        case .twentyFiveHours: return "Набрать 25 часов занятий"
+        case .fiftyHours: return "Набрать 50 часов занятий"
+        case .twentyHarvests: return "Собрать 20 урожаев"
+        case .fourCrops: return "Собрать четыре разные культуры"
+        case .firstWheat: return "Собрать пшеницу"
+        case .firstCorn: return "Собрать кукурузу"
+        case .firstWatermelon: return "Собрать арбуз"
+        case .goldenPumpkin: return "Собрать золотую тыкву"
+        case .fourteenDays: return "Заниматься 14 дней подряд"
+        case .thirtyDays: return "Заниматься 30 дней подряд"
+        case .firstTopic: return "Потратить минуту на любую тему"
+        case .fiveTopics: return "Потратить хотя бы минуту на каждую из пяти тем"
+        case .municipalHour: return "Час практики в муниципе"
+        case .regionalHour: return "Час практики в регионе"
         }
     }
 
@@ -86,6 +122,22 @@ public enum Achievement: String, CaseIterable {
         case .allCrops: return "square.grid.2x2.fill"
         case .threeDays: return "flame"
         case .sevenDays: return "star.fill"
+        case .halfHour: return "timer"
+        case .threeHours: return "clock"
+        case .twentyFiveHours: return "calendar"
+        case .fiftyHours: return "sun.max"
+        case .twentyHarvests: return "basket.fill"
+        case .fourCrops: return "square.grid.2x2"
+        case .firstWheat: return "leaf"
+        case .firstCorn: return "leaf"
+        case .firstWatermelon: return "sun.max"
+        case .goldenPumpkin: return "sparkles"
+        case .fourteenDays: return "flame"
+        case .thirtyDays: return "star.fill"
+        case .firstTopic: return "tag"
+        case .fiveTopics: return "books.vertical"
+        case .municipalHour: return "flag"
+        case .regionalHour: return "flag.fill"
         }
     }
 }
@@ -93,14 +145,17 @@ public enum Achievement: String, CaseIterable {
 public struct AchievementProgress {
     private let seconds: TimeInterval
     private let harvests: Int
-    private let distinctCrops: Int
+    private let harvestedCrops: Set<Crop>
+    private var distinctCrops: Int { harvestedCrops.count }
+    private let timeByTopic: [StudyTopic: TimeInterval]
     private let days: Int
 
     public init(farm: Farm, calendar: Calendar = .autoupdatingCurrent) {
-        let counts = Crop.allCases.map { farm.plant($0).harvested }
+        let harvested = Crop.allCases.filter { farm.plant($0).harvested > 0 }
         seconds = farm.total
-        harvests = counts.reduce(0, +)
-        distinctCrops = counts.filter { $0 > 0 }.count
+        harvests = harvested.reduce(0) { $0 + farm.plant($1).harvested }
+        harvestedCrops = Set(harvested)
+        timeByTopic = farm.timeByTopic
         days = farm.longestStreak(calendar: calendar)
     }
 
@@ -114,6 +169,22 @@ public struct AchievementProgress {
         case .allCrops: return Double(distinctCrops) / Double(Crop.allCases.count)
         case .threeDays: return min(1, Double(days) / 3)
         case .sevenDays: return min(1, Double(days) / 7)
+        case .halfHour: return min(1, seconds / 1800)
+        case .threeHours: return min(1, seconds / 10_800)
+        case .twentyFiveHours: return min(1, seconds / 90_000)
+        case .fiftyHours: return min(1, seconds / 180_000)
+        case .twentyHarvests: return min(1, Double(harvests) / 20)
+        case .fourCrops: return min(1, Double(distinctCrops) / 4)
+        case .firstWheat: return harvestedCrops.contains(.wheat) ? 1 : 0
+        case .firstCorn: return harvestedCrops.contains(.corn) ? 1 : 0
+        case .firstWatermelon: return harvestedCrops.contains(.watermelon) ? 1 : 0
+        case .goldenPumpkin: return harvestedCrops.contains(.pumpkin) ? 1 : 0
+        case .fourteenDays: return min(1, Double(days) / 14)
+        case .thirtyDays: return min(1, Double(days) / 30)
+        case .firstTopic: return min(1, timeByTopic.values.reduce(0, +) / 60)
+        case .fiveTopics: return min(1, Double(timeByTopic.values.filter { $0 >= 60 }.count) / 5)
+        case .municipalHour: return min(1, timeByTopic[.municipalPractice, default: 0] / 3600)
+        case .regionalHour: return min(1, timeByTopic[.regionalPractice, default: 0] / 3600)
         }
     }
 

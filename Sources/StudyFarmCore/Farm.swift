@@ -132,6 +132,16 @@ public struct StudyClock {
         finishSession()
     }
 
+    /// Replaces the paused session only after both choices are confirmed.
+    @discardableResult
+    public mutating func prepareSession(crop: Crop, topic: StudyTopic?) -> Bool {
+        guard !running, farm.plant(crop).seconds < crop.requiredSeconds else { return false }
+        finishSession()
+        farm.selected = crop
+        farm.selectedTopic = topic
+        return true
+    }
+
     public mutating func start(at uptime: TimeInterval, date: Date) {
         guard !running, !farm.ready else { return }
         if sessionID == nil {
