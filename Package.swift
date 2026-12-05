@@ -10,7 +10,13 @@ var targets: [Target] = [
 products.append(.executable(name: "StudyFarm", targets: ["StudyFarmApp"]))
 targets.append(.executableTarget(name: "StudyFarmApp", dependencies: ["StudyFarmCore"]))
 products.append(.executable(name: "StudyFarmWidget", targets: ["StudyFarmWidget"]))
-targets.append(.executableTarget(name: "StudyFarmWidget", dependencies: ["StudyFarmCore"]))
+targets.append(.executableTarget(
+    name: "StudyFarmWidget",
+    dependencies: ["StudyFarmCore"],
+    swiftSettings: [.unsafeFlags(["-application-extension"])],
+    // WidgetKit runs this executable through the Foundation extension host.
+    linkerSettings: [.unsafeFlags(["-Xlinker", "-e", "-Xlinker", "_NSExtensionMain"])]
+))
 #endif
 
 let package = Package(

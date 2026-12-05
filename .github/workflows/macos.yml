@@ -55,8 +55,13 @@ jobs:
               exit 1
             fi
             widget="$PWD/dist/StudyFarm.app/Contents/PlugIns/StudyFarmWidget.appex"
-            if [[ "$(lipo -archs "$widget/Contents/MacOS/StudyFarmWidget")" != "$EXPECTED_ARCH" ]]; then
+            widget_binary="$widget/Contents/MacOS/StudyFarmWidget"
+            if [[ "$(lipo -archs "$widget_binary")" != "$EXPECTED_ARCH" ]]; then
               printf 'error: unexpected widget architecture\n' >&2
+              exit 1
+            fi
+            if ! xcrun nm -u "$widget_binary" | grep -Fx '_NSExtensionMain' >/dev/null; then
+              printf 'error: widget must link against the Foundation extension entry point\n' >&2
               exit 1
             fi
             if ! pluginkit -a "$widget"; then
