@@ -5,16 +5,6 @@ import StudyFarmCore
 import SwiftUI
 
 extension PixelArt {
-    var cgImage: CGImage {
-        let data = Data(rgba) as CFData
-        return CGImage(
-            width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
-            bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue),
-            provider: CGDataProvider(data: data)!, decode: nil, shouldInterpolate: false, intent: .defaultIntent
-        )!
-    }
-
     var texture: SKTexture {
         let texture = SKTexture(cgImage: cgImage)
         texture.filteringMode = .nearest

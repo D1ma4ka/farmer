@@ -29,6 +29,9 @@ if [[ "$name" == StudyFarm-Dev ]]; then
   build_args+=("${flags[@]}")
 fi
 xcrun swift build "${build_args[@]}" --product StudyFarm
+if [[ "$name" == StudyFarm ]]; then
+  xcrun swift build "${build_args[@]}" --product StudyFarmWidget
+fi
 binary_dir="$(xcrun swift build "${build_args[@]}" --show-bin-path)"
 
 mkdir -p "$root/dist"
@@ -43,11 +46,19 @@ if [[ "$name" == StudyFarm-Dev ]]; then
   /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier app.studyfarm.local.development' "$app/Contents/Info.plist"
   /usr/libexec/PlistBuddy -c 'Set :CFBundleDisplayName StudyFarm Dev' "$app/Contents/Info.plist"
   /usr/libexec/PlistBuddy -c 'Set :CFBundleName StudyFarm Dev' "$app/Contents/Info.plist"
+  /usr/libexec/PlistBuddy -c 'Delete :CFBundleURLTypes' "$app/Contents/Info.plist"
+else
+  widget="$app/Contents/PlugIns/StudyFarmWidget.appex"
+  mkdir -p "$widget/Contents/MacOS"
+  install -m 755 "$binary_dir/StudyFarmWidget" "$widget/Contents/MacOS/StudyFarmWidget"
+  install -m 644 Resources/WidgetInfo.plist "$widget/Contents/Info.plist"
+  plutil -lint "$widget/Contents/Info.plist"
+  codesign --force --sign - --entitlements Resources/Widget.entitlements "$widget"
 fi
 
 plutil -lint "$app/Contents/Info.plist"
 codesign --force --sign - "$app"
-codesign --verify --strict "$app"
+codesign --verify --deep --strict "$app"
 destination="$root/dist/$name.app"
 if [[ -e "$destination" ]]; then
   mv "$destination" "$staging/previous.app"

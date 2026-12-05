@@ -12,6 +12,7 @@ final class FarmModel: ObservableObject {
     @Published private(set) var lastHarvest: Crop?
     @Published private(set) var harvestSequence = 0
     @Published private(set) var saveError = false
+    @Published private(set) var encouragement = Encouragement.phrases[0]
 
     private var clock: StudyClock
     private let storage: FarmStorage
@@ -19,6 +20,7 @@ final class FarmModel: ObservableObject {
     private var ticker: Timer?
     private var pendingNotification: Crop?
     private var requestedNotifications = false
+    private var encouragementIndex = 0
     let accelerated: Bool
 
     init(storage: FarmStorage, accelerated: Bool) throws {
@@ -40,6 +42,7 @@ final class FarmModel: ObservableObject {
     func start() {
         guard !clock.running, !clock.farm.ready, persist() else { return }
         clock.start(at: ProcessInfo.processInfo.systemUptime, date: Date())
+        nextEncouragement()
         publish()
         manageTicker()
         if !requestedNotifications && !accelerated {
@@ -60,7 +63,8 @@ final class FarmModel: ObservableObject {
     }
 
     func select(_ crop: Crop) {
-        guard !clock.running, crop != clock.farm.selected, persist() else { return }
+        guard crop != clock.farm.selected else { return }
+        guard clock.running ? pause() : persist() else { return }
         var proposed = clock
         proposed.select(crop)
         _ = commit(proposed)
@@ -72,6 +76,12 @@ final class FarmModel: ObservableObject {
         guard let crop = proposed.harvest(), commit(proposed) else { return }
         lastHarvest = crop
         harvestSequence += 1
+        nextEncouragement()
+    }
+
+    func nextEncouragement() {
+        encouragementIndex = (encouragementIndex + 1) % Encouragement.phrases.count
+        encouragement = Encouragement.phrases[encouragementIndex]
     }
 
     @discardableResult

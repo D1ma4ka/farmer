@@ -9,6 +9,8 @@ var targets: [Target] = [
 #if os(macOS)
 products.append(.executable(name: "StudyFarm", targets: ["StudyFarmApp"]))
 targets.append(.executableTarget(name: "StudyFarmApp", dependencies: ["StudyFarmCore"]))
+products.append(.executable(name: "StudyFarmWidget", targets: ["StudyFarmWidget"]))
+targets.append(.executableTarget(name: "StudyFarmWidget", dependencies: ["StudyFarmCore"]))
 #endif
 
 let package = Package(

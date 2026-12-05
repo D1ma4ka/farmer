@@ -55,11 +55,11 @@ struct StudyView: View {
                         }
                     }
                 } label: {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 5) {
                         Image(systemName: "leaf.fill")
                             .foregroundStyle(gold)
-                        Text(crop.name)
-                            .fontWeight(.semibold)
+                        Text("Грядка").foregroundStyle(muted)
+                        Text(crop.name).fontWeight(.semibold)
                         Image(systemName: "chevron.down")
                             .font(.system(size: 8, weight: .semibold))
                     }
@@ -69,8 +69,7 @@ struct StudyView: View {
                 .menuIndicator(.hidden)
                 .fixedSize()
                 .accessibilityLabel("Культура: \(crop.name)")
-                .disabled(model.running)
-                .help(model.running ? "Приостановите занятие, чтобы выбрать культуру" : "Выбрать культуру")
+                .help(model.running ? "При смене культуры занятие встанет на паузу" : "Выбрать культуру")
 
                 if model.accelerated {
                     Text("Тест ×3600")
@@ -139,16 +138,42 @@ struct StudyView: View {
                 .keyboardShortcut(.space, modifiers: [])
             }
             .frame(height: 34)
+
+            HStack(spacing: 6) {
+                Image(systemName: "sun.max")
+                    .foregroundStyle(gold)
+                    .accessibilityHidden(true)
+                Text(model.encouragement)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(cream)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button(action: model.nextEncouragement) {
+                    Image(systemName: "arrow.clockwise")
+                        .frame(width: 20, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Следующая фраза поддержки")
+                .help("Следующая фраза поддержки")
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 32)
+            .background(panel, in: RoundedRectangle(cornerRadius: 6))
         }
         .padding(8)
-        .frame(width: 360, height: 259)
+        .frame(width: 360, height: 298)
         .foregroundStyle(cream)
         .background(ink)
         .preferredColorScheme(.dark)
     }
 
     private func optionTitle(_ item: Crop) -> String {
-        "\(item.name) · \(durationText(item.requiredSeconds))"
+        let growth = model.farm.plant(item).seconds
+        let duration = durationText(item.requiredSeconds)
+        if growth >= item.requiredSeconds { return "\(item.name) · Созрело" }
+        if growth > 0 { return "\(item.name) · \(durationText(growth)) / \(duration)" }
+        return "\(item.name) · \(duration)"
     }
 
     private var statusIcon: String {
@@ -205,7 +230,7 @@ private struct GoldButton: ButtonStyle {
 
 struct StudyBook: View {
     private enum Section: String, CaseIterable {
-        case plants = "Коллекция", stats = "Статистика", history = "История"
+        case plants = "Коллекция", awards = "Достижения", stats = "Статистика", history = "История"
     }
 
     @ObservedObject var model: FarmModel
@@ -223,6 +248,7 @@ struct StudyBook: View {
 
             switch section {
             case .plants: collection
+            case .awards: achievements
             case .stats: statistics
             case .history: history
             }
@@ -258,6 +284,48 @@ struct StudyBook: View {
                             Spacer(minLength: 0)
                         }
                         .padding(5)
+                        .background(panel, in: RoundedRectangle(cornerRadius: 7))
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+            }
+        }
+    }
+
+    private var achievements: some View {
+        let progress = AchievementProgress(farm: farm, calendar: calendar)
+        let count = Achievement.allCases.filter { progress.unlocked($0) }.count
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("Открыто \(count) из \(Achievement.allCases.count)")
+                .font(.subheadline)
+                .foregroundStyle(muted)
+            ScrollView {
+                LazyVStack(spacing: 7) {
+                    ForEach(Achievement.allCases, id: \.self) { award in
+                        let unlocked = progress.unlocked(award)
+                        HStack(spacing: 9) {
+                            Image(systemName: award.symbol)
+                                .foregroundStyle(unlocked ? gold : muted)
+                                .frame(width: 28, height: 28)
+                                .background(cream.opacity(0.08), in: RoundedRectangle(cornerRadius: 5))
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(award.title).fontWeight(.semibold)
+                                Text(award.requirement).font(.caption).foregroundStyle(muted)
+                                if !unlocked {
+                                    ProgressView(value: progress.fraction(award))
+                                        .tint(gold)
+                                        .accessibilityLabel("Прогресс достижения")
+                                }
+                            }
+                            Spacer(minLength: 4)
+                            if unlocked {
+                                Label("Открыто", systemImage: "checkmark.seal.fill")
+                                    .labelStyle(.iconOnly)
+                                    .foregroundStyle(gold)
+                            }
+                        }
+                        .padding(8)
                         .background(panel, in: RoundedRectangle(cornerRadius: 7))
                         .accessibilityElement(children: .combine)
                     }

@@ -54,6 +54,19 @@ jobs:
               printf 'error: expected architecture %s, built %s\n' "$EXPECTED_ARCH" "$actual_arch" >&2
               exit 1
             fi
+            widget="$PWD/dist/StudyFarm.app/Contents/PlugIns/StudyFarmWidget.appex"
+            if [[ "$(lipo -archs "$widget/Contents/MacOS/StudyFarmWidget")" != "$EXPECTED_ARCH" ]]; then
+              printf 'error: unexpected widget architecture\n' >&2
+              exit 1
+            fi
+            if ! pluginkit -a "$widget"; then
+              printf 'error: macOS could not register the StudyFarm widget\n' >&2
+              exit 1
+            fi
+            if ! pluginkit -m -A -D -i app.studyfarm.local.widget | grep -q 'app.studyfarm.local.widget'; then
+              printf 'error: the StudyFarm widget was not found in PlugInKit\n' >&2
+              exit 1
+            fi
             ditto -c -k --sequesterRsrc --keepParent dist/StudyFarm.app "dist/StudyFarm-${EXPECTED_ARCH}.zip"
           } 2>&1 | tee "$RUNNER_TEMP/studyfarm.log"
 
