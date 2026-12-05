@@ -46,12 +46,14 @@ public struct StudySession: Identifiable, Codable, Equatable {
     public let id: UUID
     public let crop: Crop
     public let startedAt: Date
+    public let topic: StudyTopic?
     public fileprivate(set) var seconds: TimeInterval = 0
     public fileprivate(set) var days: [Date: TimeInterval] = [:]
 }
 
 public struct Farm: Codable, Equatable {
     public var selected: Crop = .radish
+    public fileprivate(set) var selectedTopic: StudyTopic?
     public fileprivate(set) var plants: [Crop: Plant] = [:]
     public fileprivate(set) var sessions: [StudySession] = []
 
@@ -71,6 +73,12 @@ public struct Farm: Codable, Equatable {
             total + session.days.reduce(0) { subtotal, entry in
                 subtotal + (entry.key >= interval.start && entry.key < interval.end ? entry.value : 0)
             }
+        }
+    }
+
+    public var timeByTopic: [StudyTopic: TimeInterval] {
+        sessions.reduce(into: [:]) { totals, session in
+            if let topic = session.topic { totals[topic, default: 0] += session.seconds }
         }
     }
 
@@ -115,8 +123,13 @@ public struct StudyClock {
     public mutating func select(_ crop: Crop) {
         guard !running, farm.selected != crop else { return }
         farm.selected = crop
-        sessionID = nil
-        sessionStart = nil
+        finishSession()
+    }
+
+    public mutating func selectTopic(_ topic: StudyTopic?) {
+        guard !running, farm.selectedTopic != topic else { return }
+        farm.selectedTopic = topic
+        finishSession()
     }
 
     public mutating func start(at uptime: TimeInterval, date: Date) {
@@ -145,7 +158,7 @@ public struct StudyClock {
         farm.plants[crop] = plant
 
         if farm.sessions.last?.id != sessionID {
-            farm.sessions.append(StudySession(id: sessionID, crop: crop, startedAt: sessionStart))
+            farm.sessions.append(StudySession(id: sessionID, crop: crop, startedAt: sessionStart, topic: farm.selectedTopic))
         }
         let index = farm.sessions.count - 1
         farm.sessions[index].seconds += credited

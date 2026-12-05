@@ -85,6 +85,8 @@ struct StudyView: View {
             }
             .frame(height: 22)
 
+            topicMenu
+
             FarmCanvas(
                 crop: crop, stage: crop.stage(at: seconds), running: model.running,
                 visible: window.visible, night: window.night, harvest: model.lastHarvest,
@@ -162,10 +164,53 @@ struct StudyView: View {
             .background(panel, in: RoundedRectangle(cornerRadius: 6))
         }
         .padding(8)
-        .frame(width: 360, height: 298)
+        .frame(width: 360, height: 327)
         .foregroundStyle(cream)
         .background(ink)
         .preferredColorScheme(.dark)
+    }
+
+    private var topicMenu: some View {
+        Menu {
+            topicOption(nil)
+            ForEach(StudyTopic.Group.allCases, id: \.self) { group in
+                Menu(group.rawValue) {
+                    ForEach(group.topics, id: \.self) { topicOption($0) }
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "tag").foregroundStyle(gold)
+                Text("Тема").foregroundStyle(muted)
+                Text(model.farm.selectedTopic?.title ?? "Без темы")
+                    .fontWeight(.semibold)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8, weight: .semibold))
+            }
+            .font(.system(size: 11))
+            .padding(.horizontal, 7)
+            .frame(height: 22)
+            .background(panel, in: RoundedRectangle(cornerRadius: 5))
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .accessibilityLabel("Тема занятия: \(model.farm.selectedTopic?.title ?? "Без темы")")
+        .help(model.running ? "Смена темы поставит таймер на паузу" : "Выбрать тему занятия")
+    }
+
+    private func topicOption(_ topic: StudyTopic?) -> some View {
+        let title = topic?.title ?? "Без темы"
+        return Button {
+            model.selectTopic(topic)
+        } label: {
+            if topic == model.farm.selectedTopic {
+                Label(title, systemImage: "checkmark")
+            } else {
+                Text(title)
+            }
+        }
     }
 
     private func optionTitle(_ item: Crop) -> String {
@@ -336,17 +381,33 @@ struct StudyBook: View {
 
     private var statistics: some View {
         let now = Date()
-        return VStack(alignment: .leading, spacing: 10) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text("Общее время подготовки").font(.subheadline).foregroundStyle(muted)
-                Text(durationText(farm.total)).font(.system(size: 28, weight: .semibold)).foregroundStyle(gold)
+        let topics = farm.timeByTopic.sorted { lhs, rhs in
+            if lhs.value == rhs.value { return lhs.key.title < rhs.key.title }
+            return lhs.value > rhs.value
+        }
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("Общее время подготовки").font(.subheadline).foregroundStyle(muted)
+                    Text(durationText(farm.total)).font(.system(size: 28, weight: .semibold)).foregroundStyle(gold)
+                }
+                .padding(.vertical, 4)
+                metric("Сегодня", durationText(farm.studyTime(.day, now: now, calendar: calendar)))
+                metric("На этой неделе", durationText(farm.studyTime(.weekOfYear, now: now, calendar: calendar)))
+                metric("В этом месяце", durationText(farm.studyTime(.month, now: now, calendar: calendar)))
+                Divider()
+                metric("Рекорд дней подряд", String(farm.longestStreak(calendar: calendar)))
+                if !topics.isEmpty {
+                    DisclosureGroup("Время по темам") {
+                        VStack(spacing: 6) {
+                            ForEach(topics, id: \.key) { entry in
+                                metric(entry.key.title, durationText(entry.value))
+                            }
+                        }
+                        .padding(.top, 6)
+                    }
+                }
             }
-            .padding(.vertical, 4)
-            metric("Сегодня", durationText(farm.studyTime(.day, now: now, calendar: calendar)))
-            metric("На этой неделе", durationText(farm.studyTime(.weekOfYear, now: now, calendar: calendar)))
-            metric("В этом месяце", durationText(farm.studyTime(.month, now: now, calendar: calendar)))
-            Divider()
-            metric("Рекорд дней подряд", String(farm.longestStreak(calendar: calendar)))
         }
     }
 
@@ -376,7 +437,8 @@ struct StudyBook: View {
                         ForEach(farm.sessions.reversed()) { session in
                             HStack {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(session.crop.name).fontWeight(.medium)
+                                    Text(session.topic?.title ?? "Без темы").fontWeight(.medium)
+                                    Text(session.crop.name).font(.caption).foregroundStyle(muted)
                                     Text(session.startedAt.formatted(.dateTime.day().month().year().hour().minute().locale(Locale(identifier: "ru_RU"))))
                                         .font(.caption)
                                         .foregroundStyle(muted)

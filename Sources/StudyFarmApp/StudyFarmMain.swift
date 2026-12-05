@@ -170,7 +170,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                                     hideWindow: { [weak self] in self?.hideFarm() },
                                     openBook: { [weak self] in self?.showBook() })
             let window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 360, height: 298),
+                contentRect: NSRect(x: 0, y: 0, width: 360, height: 327),
                 styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false
             )
             window.title = accelerated ? "StudyFarm · разработка" : "StudyFarm"

@@ -70,6 +70,14 @@ final class FarmModel: ObservableObject {
         _ = commit(proposed)
     }
 
+    func selectTopic(_ topic: StudyTopic?) {
+        guard topic != clock.farm.selectedTopic else { return }
+        guard clock.running ? pause() : persist() else { return }
+        var proposed = clock
+        proposed.selectTopic(topic)
+        _ = commit(proposed)
+    }
+
     func harvest() {
         guard persist() else { return }
         var proposed = clock
