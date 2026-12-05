@@ -31,16 +31,27 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Run unit tests
-        run: xcrun swift test
-
-      - name: Build and verify StudyFarm.app
+      - name: Test, build and verify StudyFarm.app
+        shell: bash
         env:
           EXPECTED_ARCH: ${{ matrix.arch }}
         run: |
-          ./scripts/build-app.sh
-          lipo -verify_arch "$EXPECTED_ARCH" dist/StudyFarm.app/Contents/MacOS/StudyFarm
-          ditto -c -k --sequesterRsrc --keepParent dist/StudyFarm.app "dist/StudyFarm-${EXPECTED_ARCH}.zip"
+          report_failure() {
+            local result=$?
+            if [[ "$result" != 0 ]]; then
+              while IFS= read -r line; do
+                line=${line//%/%25}
+                printf '::error::%s\n' "$line"
+              done < <(grep -E 'error:|failed:|Failed|Error' "$RUNNER_TEMP/studyfarm.log" | tail -25)
+            fi
+          }
+          trap report_failure EXIT
+          {
+            xcrun swift test
+            ./scripts/build-app.sh
+            lipo -verify_arch "$EXPECTED_ARCH" dist/StudyFarm.app/Contents/MacOS/StudyFarm
+            ditto -c -k --sequesterRsrc --keepParent dist/StudyFarm.app "dist/StudyFarm-${EXPECTED_ARCH}.zip"
+          } 2>&1 | tee "$RUNNER_TEMP/studyfarm.log"
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
