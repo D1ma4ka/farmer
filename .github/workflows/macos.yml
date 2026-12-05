@@ -64,6 +64,10 @@ jobs:
               printf 'error: widget must link against the Foundation extension entry point\n' >&2
               exit 1
             fi
+            if ! xcrun nm -gUj "$widget_binary" | grep -Fx '_main' >/dev/null; then
+              printf 'error: WidgetKit needs the Swift widget entry after launching the extension\n' >&2
+              exit 1
+            fi
             if ! pluginkit -a "$widget"; then
               printf 'error: macOS could not register the StudyFarm widget\n' >&2
               exit 1

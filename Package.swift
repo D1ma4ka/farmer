@@ -14,8 +14,11 @@ targets.append(.executableTarget(
     name: "StudyFarmWidget",
     dependencies: ["StudyFarmCore"],
     swiftSettings: [.unsafeFlags(["-application-extension"])],
-    // WidgetKit runs this executable through the Foundation extension host.
-    linkerSettings: [.unsafeFlags(["-Xlinker", "-e", "-Xlinker", "_NSExtensionMain"])]
+    // Foundation starts the extension and then calls the Swift widget entry.
+    linkerSettings: [.unsafeFlags([
+        "-Xlinker", "-e", "-Xlinker", "_NSExtensionMain",
+        "-Xlinker", "-u", "-Xlinker", "_main"
+    ])]
 ))
 #endif
 
