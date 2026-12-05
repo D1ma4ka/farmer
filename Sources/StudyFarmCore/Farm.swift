@@ -52,8 +52,9 @@ public struct StudySession: Identifiable, Codable, Equatable {
 }
 
 public struct Farm: Codable, Equatable {
-    public var selected: Crop = .radish
+    public fileprivate(set) var selected: Crop = .radish
     public fileprivate(set) var selectedTopic: StudyTopic?
+    public fileprivate(set) var cultivationStarted: Bool?
     public fileprivate(set) var plants: [Crop: Plant] = [:]
     public fileprivate(set) var sessions: [StudySession] = []
 
@@ -62,6 +63,8 @@ public struct Farm: Codable, Equatable {
     public func plant(_ crop: Crop) -> Plant {
         plants[crop, default: Plant()]
     }
+
+    public var isCultivating: Bool { cultivationStarted == true || plant(selected).seconds > 0 }
 
     public var ready: Bool { plant(selected).seconds >= selected.requiredSeconds }
 
@@ -121,7 +124,7 @@ public struct StudyClock {
     public init(farm: Farm = Farm()) { self.farm = farm }
 
     public mutating func select(_ crop: Crop) {
-        guard !running, farm.selected != crop else { return }
+        guard !running, !farm.isCultivating, farm.selected != crop else { return }
         farm.selected = crop
         finishSession()
     }
@@ -135,7 +138,8 @@ public struct StudyClock {
     /// Replaces the paused session only after both choices are confirmed.
     @discardableResult
     public mutating func prepareSession(crop: Crop, topic: StudyTopic?) -> Bool {
-        guard !running, farm.plant(crop).seconds < crop.requiredSeconds else { return false }
+        guard !running, !farm.isCultivating || crop == farm.selected,
+              farm.plant(crop).seconds < crop.requiredSeconds else { return false }
         finishSession()
         farm.selected = crop
         farm.selectedTopic = topic
@@ -148,6 +152,7 @@ public struct StudyClock {
             sessionID = UUID()
             sessionStart = date
         }
+        farm.cultivationStarted = true
         anchor = Anchor(uptime: uptime, date: date)
     }
 
@@ -218,9 +223,22 @@ public struct StudyClock {
         plant.harvested += 1
         plant.seconds = 0
         farm.plants[crop] = plant
-        sessionID = nil
-        sessionStart = nil
+        farm.cultivationStarted = nil
+        finishSession()
         return crop
+    }
+
+    /// The plant's growth resets. The time already recorded by the timer stays in history.
+    @discardableResult
+    public mutating func discardPlant() -> Bool {
+        guard !running, farm.isCultivating else { return false }
+        let crop = farm.selected
+        var plant = farm.plant(crop)
+        plant.seconds = 0
+        farm.plants[crop] = plant
+        farm.cultivationStarted = nil
+        finishSession()
+        return true
     }
 }
 

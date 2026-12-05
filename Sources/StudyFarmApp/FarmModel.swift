@@ -16,6 +16,7 @@ final class FarmModel: ObservableObject {
 
     private var clock: StudyClock
     private let storage: FarmStorage
+    private let widget: FarmWidgetBridge?
     private var saved: Farm
     private var ticker: Timer?
     private var pendingNotification: Crop?
@@ -30,34 +31,37 @@ final class FarmModel: ObservableObject {
         saved = farm
         clock = StudyClock(farm: farm)
         self.accelerated = accelerated
+        widget = accelerated ? nil : FarmWidgetBridge(profile: storage.file.deletingLastPathComponent())
+        widget?.update(farm: farm, running: false, now: Date())
     }
 
     private var rate: Double { accelerated ? 3600 : 1 }
 
-    var canContinue: Bool { !running && !farm.ready && sessionSeconds > 0 }
+    var canContinue: Bool { !running && !farm.ready && farm.isCultivating }
 
     func beginSession(crop: Crop, topic: StudyTopic?) -> Bool {
         guard !clock.running, persist() else { return false }
         var proposed = clock
-        guard proposed.prepareSession(crop: crop, topic: topic), commit(proposed) else { return false }
-        startTimer()
-        return true
+        guard proposed.prepareSession(crop: crop, topic: topic) else { return false }
+        return startTimer(proposed)
     }
 
     func continueSession() {
         guard canContinue, persist() else { return }
-        startTimer()
+        _ = startTimer(clock)
     }
 
-    private func startTimer() {
-        clock.start(at: ProcessInfo.processInfo.systemUptime, date: Date())
+    private func startTimer(_ prepared: StudyClock) -> Bool {
+        var proposed = prepared
+        proposed.start(at: ProcessInfo.processInfo.systemUptime, date: Date())
+        guard proposed.running, commit(proposed) else { return false }
         nextEncouragement()
-        publish()
         manageTicker()
         if !requestedNotifications && !accelerated {
             requestedNotifications = true
             UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
         }
+        return true
     }
 
     @discardableResult
@@ -76,7 +80,7 @@ final class FarmModel: ObservableObject {
     }
 
     func collect(_ crop: Crop) -> Bool {
-        guard !clock.running, persist() else { return false }
+        guard !clock.running, !farm.isCultivating || crop == farm.selected, persist() else { return false }
         var proposed = clock
         proposed.select(crop)
         guard proposed.harvest() != nil, commit(proposed) else { return false }
@@ -84,6 +88,12 @@ final class FarmModel: ObservableObject {
         harvestSequence += 1
         nextEncouragement()
         return true
+    }
+
+    func discardPlant() {
+        guard pause() else { return }
+        var proposed = clock
+        if proposed.discardPlant() { _ = commit(proposed) }
     }
 
     func nextEncouragement() {
@@ -156,6 +166,7 @@ final class FarmModel: ObservableObject {
         if farm != clock.farm { farm = clock.farm }
         if running != clock.running { running = clock.running }
         if sessionSeconds != clock.currentSessionSeconds { sessionSeconds = clock.currentSessionSeconds }
+        widget?.update(farm: clock.farm, running: clock.running, now: Date())
     }
 
     private func notify(_ crop: Crop) {

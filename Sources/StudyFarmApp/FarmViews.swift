@@ -28,6 +28,7 @@ struct StudyView: View {
     let togglePin: () -> Void
     let hideWindow: () -> Void
     let openBook: () -> Void
+    @State private var confirmingDiscard = false
 
     private var crop: Crop { model.farm.selected }
     private var seconds: TimeInterval { model.farm.plant(crop).seconds }
@@ -36,7 +37,7 @@ struct StudyView: View {
         if model.saveError { return "Ошибка записи прогресса" }
         if model.farm.ready { return "Урожай созрел" }
         if model.running { return "Занятие \(clockText(model.sessionSeconds))" }
-        if seconds > 0 { return "На паузе" }
+        if model.farm.isCultivating { return "На паузе" }
         return "Грядка ждёт"
     }
 
@@ -55,8 +56,8 @@ struct StudyView: View {
                 }
 
                 Spacer(minLength: 0)
-                if !model.running && (model.canContinue || model.farm.ready) {
-                    toolbarButton("plus", "Новое занятие") { window.showingSessionSetup = true }
+                if model.farm.isCultivating && !model.running && !model.farm.ready {
+                    toolbarButton("trash", "Удалить растение") { confirmingDiscard = true }
                 }
                 toolbarButton("book.closed", "Альбом и статистика", action: openBook)
                 toolbarButton(window.pinned ? "pin.fill" : "pin", window.pinned ? "Открепить окно" : "Закрепить окно",
@@ -157,13 +158,19 @@ struct StudyView: View {
         .sheet(isPresented: $window.showingSessionSetup) {
             StudySessionSetup(model: model) { window.showingSessionSetup = false }
         }
+        .alert("Удалить растение?", isPresented: $confirmingDiscard) {
+            Button("Отмена", role: .cancel) {}
+            Button("Удалить", role: .destructive) { model.discardPlant() }
+        } message: {
+            Text("Рост этого растения обнулится. Время занятия сохранится в истории.")
+        }
     }
 
     private var statusIcon: String {
         if model.saveError { return "exclamationmark.triangle" }
         if model.farm.ready { return "sparkle" }
         if model.running { return "timer" }
-        if seconds > 0 { return "pause.circle" }
+        if model.farm.isCultivating { return "pause.circle" }
         return "leaf"
     }
 

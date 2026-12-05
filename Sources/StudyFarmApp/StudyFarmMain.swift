@@ -38,6 +38,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private var subscriptions = Set<AnyCancellable>()
     private var studyItem: NSMenuItem?
     private var finishItem: NSMenuItem?
+    private var newStudyItems: [NSMenuItem] = []
 
     private var pinPreference: String { accelerated ? "development.pinWindow" : "pinWindow" }
 
@@ -94,8 +95,11 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         let main = NSMenu()
         let appRoot = NSMenuItem()
         let app = NSMenu()
+        app.autoenablesItems = false
         app.addItem(command("Показать ферму", #selector(showFarm), key: "1"))
-        app.addItem(command("Новое занятие…", #selector(beginSessionSetup), key: "n"))
+        let newWithShortcut = command("Новое занятие…", #selector(beginSessionSetup), key: "n")
+        app.addItem(newWithShortcut)
+        newStudyItems.append(newWithShortcut)
         app.addItem(command("Альбом и статистика", #selector(showBook), key: "2"))
         app.addItem(command("Свернуть в строку меню", #selector(hideFarm)))
         app.addItem(command("Закрыть окно", #selector(closeKeyWindow), key: "w"))
@@ -110,7 +114,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         menu.addItem(command("Показать ферму", #selector(showFarm)))
         let study = command("Начать занятие", #selector(studyAction))
         menu.addItem(study)
-        menu.addItem(command("Новое занятие…", #selector(beginSessionSetup)))
+        let newFromStatusMenu = command("Новое занятие…", #selector(beginSessionSetup))
+        menu.addItem(newFromStatusMenu)
+        newStudyItems.append(newFromStatusMenu)
         studyItem = study
         let finish = command("Завершить занятие", #selector(finishSession))
         menu.addItem(finish)
@@ -147,7 +153,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         button?.toolTip = accelerated ? "StudyFarm · режим разработки" : "StudyFarm"
         button?.setAccessibilityLabel(farm.ready ? "StudyFarm: урожай созрел" : "StudyFarm")
         studyItem?.title = farm.ready ? "Собрать урожай" : running ? "Пауза" :
-            sessionSeconds > 0 ? "Продолжить занятие" : "Начать занятие…"
+            farm.isCultivating ? "Продолжить занятие" : "Начать занятие…"
+        for item in newStudyItems { item.isEnabled = !farm.isCultivating }
         finishItem?.isEnabled = running || sessionSeconds > 0
     }
 
@@ -171,7 +178,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             return
         }
         showFarm()
-        if !model.running { state.showingSessionSetup = true }
+        if !model.running && !model.farm.isCultivating { state.showingSessionSetup = true }
     }
 
     @objc private func finishSession() { model?.finish() }

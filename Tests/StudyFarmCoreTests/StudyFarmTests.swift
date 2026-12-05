@@ -108,22 +108,42 @@ final class StudyFarmTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: storage.file), badData)
     }
 
-    func testChangingCropAndFinishingSessionPreserveProgress() {
+    func testCropRemainsLockedAfterPauseAndRestartUntilDiscarded() throws {
+        let storage = try temporaryStorage()
+        var clock = StudyClock()
+        XCTAssertTrue(clock.prepareSession(crop: .wheat, topic: .graphs))
+        clock.start(at: 0, date: epoch)
+        XCTAssertTrue(clock.farm.isCultivating)
+        XCTAssertFalse(clock.discardPlant())
+        clock.pause(at: 1800, date: epoch.addingTimeInterval(1800), calendar: calendar)
+        clock.finishSession()
+        clock.select(.potato)
+        XCTAssertEqual(clock.farm.selected, .wheat)
+        XCTAssertFalse(clock.prepareSession(crop: .potato, topic: .problems))
+
+        try storage.save(clock.farm)
+        clock = StudyClock(farm: try storage.load())
+        XCTAssertFalse(clock.running)
+        XCTAssertFalse(clock.prepareSession(crop: .potato, topic: .problems))
+        XCTAssertEqual(clock.farm.plant(.wheat).seconds, 1800)
+        XCTAssertTrue(clock.discardPlant())
+        XCTAssertEqual(clock.farm.plant(.wheat).seconds, 0)
+        XCTAssertEqual(clock.farm.timeByTopic, [.graphs: 1800])
+        XCTAssertFalse(clock.farm.isCultivating)
+        XCTAssertTrue(clock.prepareSession(crop: .potato, topic: .problems))
+        XCTAssertEqual(clock.farm.selected, .potato)
+    }
+
+    func testLegacyPausedCropIsLockedEvenWithoutCultivationFlag() throws {
         var clock = StudyClock()
         clock.start(at: 0, date: epoch)
-        clock.select(.potato)
-        XCTAssertEqual(clock.farm.selected, .radish)
-        clock.pause(at: 100, date: epoch.addingTimeInterval(100), calendar: calendar)
-        clock.finishSession()
-        XCTAssertEqual(clock.currentSessionSeconds, 0)
-        clock.select(.potato)
-        clock.start(at: 200, date: epoch.addingTimeInterval(200))
-        clock.pause(at: 300, date: epoch.addingTimeInterval(300), calendar: calendar)
-        clock.select(.radish)
-        XCTAssertEqual(clock.farm.plant(.radish).seconds, 100)
-        XCTAssertEqual(clock.farm.plant(.potato).seconds, 100)
-        XCTAssertEqual(clock.farm.total, 200)
-        XCTAssertEqual(clock.farm.sessions.map(\.crop), [.radish, .potato])
+        clock.pause(at: 10, date: epoch.addingTimeInterval(10), calendar: calendar)
+        let encoded = try JSONEncoder().encode(clock.farm)
+        var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        legacy.removeValue(forKey: "cultivationStarted")
+        clock = StudyClock(farm: try JSONDecoder().decode(Farm.self, from: JSONSerialization.data(withJSONObject: legacy)))
+        XCTAssertTrue(clock.farm.isCultivating)
+        XCTAssertFalse(clock.prepareSession(crop: .tomato, topic: nil))
     }
 
     func testMaturityCapsTimeAndHarvestCannotBeCountedTwiceEvenAfterRestart() throws {

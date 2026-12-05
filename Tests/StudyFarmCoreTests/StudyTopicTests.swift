@@ -57,10 +57,12 @@ final class StudyTopicTests: XCTestCase {
         var clock = StudyClock()
         clock.start(at: 0, date: date)
         clock.advance(to: Crop.radish.requiredSeconds, date: date, calendar: calendar)
-        XCTAssertTrue(clock.prepareSession(crop: .wheat, topic: .municipalPractice))
         let farm = clock.farm
         XCTAssertFalse(clock.prepareSession(crop: .radish, topic: .problems))
+        XCTAssertFalse(clock.prepareSession(crop: .wheat, topic: .municipalPractice))
         XCTAssertEqual(clock.farm, farm)
+        XCTAssertEqual(clock.harvest(), .radish)
+        XCTAssertTrue(clock.prepareSession(crop: .wheat, topic: .municipalPractice))
     }
 
     func testOldSaveWithoutTopicsLoadsAndNewSelectionPersists() throws {
